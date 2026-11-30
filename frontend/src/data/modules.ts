@@ -78,13 +78,14 @@ export const MODULES: ModuleMeta[] = [
     key: "review",
     name: "评级申报",
     entity: "申报材料",
-    desc: "传承人在评级申报中核对申报级别与技艺类别，由负责人执行提交申报。",
+    desc: "传承人在评级申报中核对申报级别与技艺类别，由负责人执行提交申报；联合考评需要两份签字齐全才能作为评级依据。",
     fields: ["申报级别", "技艺类别", "推荐单位", "材料提交日", "登记编号", "负责人", "生效版本", "备注说明"],
     statuses: ["草稿", "待确认", "已确认", "已撤回"],
     actions: ["提交申报", "提交确认", "撤回记录"],
     hold: null,
     actionTargets: {"提交申报": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"},
     metrics: ["申报材料总数", "待确认申报", "已确认申报"],
+    credential: true,
   },
   {
     key: "funding",
@@ -114,13 +115,66 @@ export const MODULES: ModuleMeta[] = [
     key: "assessment",
     name: "考核评估",
     entity: "考核记录",
-    desc: "传承人在考核评估中核对考核项目与评分结果，由负责人执行确认考评。",
+    desc: "传承人在考核评估中核对考核项目与评分结果；联合考评由外聘评委签实操分、指导师傅签平时分，两份齐全后才能确认并用于评级。",
     fields: ["考核项目", "参评学员", "评分结果", "考评日期", "登记编号", "负责人", "生效版本", "备注说明"],
     statuses: ["草稿", "待确认", "已确认", "已撤回"],
     actions: ["确认考评", "提交确认", "撤回记录"],
     hold: null,
     actionTargets: {"确认考评": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"},
     metrics: ["考核记录总数", "待确认考评", "已确认考评"],
+    credential: true,
+    forms: [
+      {
+        action: "授权评委",
+        label: "授权外聘评委",
+        fields: [
+          { key: "judge_no", label: "评委编号", placeholder: "如 JUDGE-B" },
+          { key: "judge_name", label: "评委姓名", placeholder: "如 乙评委" },
+          { key: "occurred_at", label: "授权时间", type: "datetime", placeholder: "2026-11-18T09:00:00" },
+        ],
+      },
+      {
+        action: "签实操分",
+        label: "外聘评委签实操分",
+        fields: [
+          { key: "judge_no", label: "评委编号", placeholder: "如 JUDGE-B" },
+          { key: "judge_name", label: "评委姓名", placeholder: "如 乙评委" },
+          { key: "score", label: "实操分数", type: "number", placeholder: "0–100" },
+          { key: "occurred_at", label: "签字时间", type: "datetime", placeholder: "2026-11-25T09:00:00" },
+        ],
+      },
+      {
+        action: "签平时分",
+        label: "指导师傅签平时分",
+        fields: [
+          { key: "master_name", label: "签字师傅", placeholder: "须为现任指导师傅" },
+          { key: "score", label: "平时分数", type: "number", placeholder: "0–100" },
+          { key: "occurred_at", label: "签字时间", type: "datetime", placeholder: "2026-11-24T09:00:00" },
+        ],
+      },
+      {
+        action: "撤回授权",
+        label: "撤回评委授权",
+        fields: [
+          { key: "judge_no", label: "评委编号", placeholder: "如 JUDGE-A" },
+          { key: "occurred_at", label: "撤权时间", type: "datetime", placeholder: "2026-11-20T10:00:00" },
+          { key: "reason", label: "撤权原因", placeholder: "评审组调整" },
+        ],
+      },
+      {
+        action: "汇总签字",
+        label: "汇总签字",
+        fields: [{ key: "occurred_at", label: "汇总时间", type: "datetime", placeholder: "2026-11-26T09:00:00" }],
+      },
+      {
+        action: "实际开考",
+        label: "实际开考",
+        fields: [
+          { key: "sheet_id", label: "采用签单ID", type: "number", placeholder: "留空则用考位签单" },
+          { key: "occurred_at", label: "开考时间", type: "datetime", placeholder: "2026-11-27T09:00:00" },
+        ],
+      },
+    ],
   },
   {
     key: "media",

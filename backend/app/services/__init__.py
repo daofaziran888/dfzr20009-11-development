@@ -20,6 +20,12 @@ from app.services.material import MaterialService
 from app.services.tool_maintenance import ToolMaintenanceService
 from app.services.publish import PublishService
 from app.services.community import CommunityService
+from app.services.joint import (
+    AssessmentSeatService,
+    JointCredentialService,
+    JudgeAuthorizationService,
+    SignSheetService,
+)
 
 SERVICES: dict[str, BaseModuleService] = {
     "workshop": WorkshopService(),
@@ -40,6 +46,11 @@ SERVICES: dict[str, BaseModuleService] = {
     "tool_maintenance": ToolMaintenanceService(),
     "publish": PublishService(),
     "community": CommunityService(),
+    # 联合考评辅助台账：可在资源接口中查询，但不出现在业务模块看板。
+    "judge_authorization": JudgeAuthorizationService(),
+    "joint_credential": JointCredentialService(),
+    "sign_sheet": SignSheetService(),
+    "assessment_seat": AssessmentSeatService(),
 }
 
 

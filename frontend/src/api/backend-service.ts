@@ -1,6 +1,6 @@
 import { request } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type { ActionResult, CredentialView, EntryRow, OverviewResult, PageResult } from '@/data/types'
 
 export { moduleMeta }
 
@@ -38,12 +38,31 @@ export async function runAction(
   key: string,
   id: number,
   action: string,
+  values: Record<string, string> = {},
 ): Promise<ActionResult> {
   const response = await request(`/api/${key}/${id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, values }),
   })
   return await response.json()
+}
+
+export async function fetchCredential(
+  key: string,
+  id: number,
+): Promise<{ ok: boolean; data: CredentialView; message: string }> {
+  const response = await request(`/api/${key}/${id}/credential`)
+  if (!response.ok) {
+    let detail = '凭据读取失败'
+    try {
+      const body = await response.json()
+      detail = body?.detail ?? detail
+    } catch {
+      /* 保留默认提示 */
+    }
+    return { ok: false, data: {}, message: detail }
+  }
+  return { ok: true, data: (await response.json()) as CredentialView, message: '凭据已读取' }
 }
 
 export async function downloadEntries(

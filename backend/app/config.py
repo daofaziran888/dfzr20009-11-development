@@ -17,6 +17,10 @@ class Settings:
     )
     page_size_default: int = 20
     page_size_max: int = 200
+    # 每个考位同时只允许一张在途签单占用（“场上只有一席”）。
+    assessment_seat_capacity: int = 1
+    # 联合考评需要一个实操签和一个平时签才算完整。
+    joint_parts: tuple[str, ...] = ("实操分", "平时分")
 
 
 settings = Settings()

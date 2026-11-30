@@ -42,6 +42,8 @@
           </td>
           <td class="row-actions">
             <button v-for="action in meta.actions" :key="action" class="link" type="button" :data-testid="`action-${row.id}-${action}`" @click="runAction(action, row)">{{ action }}</button>
+            <button v-for="form in meta.forms ?? []" :key="form.action" class="link" type="button" :data-testid="`action-${row.id}-${form.action}`" @click="openActionForm(form, row)">{{ form.label }}</button>
+            <button v-if="meta.credential" class="link" type="button" :data-testid="`credential-${row.id}`" @click="viewCredential(row)">查看凭据</button>
           </td>
         </tr>
         <tr v-if="!rows.length"><td :colspan="meta.fields.length + (linkedStatusCol ? 3 : 2)" class="empty-state">暂无{{ meta.name }}数据，可先登记{{ meta.entity }}</td></tr>
@@ -64,17 +66,86 @@
         </div>
       </form>
     </div>
+    <div v-if="showCredential" class="modal-backdrop" data-testid="credential-modal">
+      <div class="modal credential-modal">
+        <h3>{{ credentialTitle }}</h3>
+        <p v-if="credentialError" class="error-text" role="alert">{{ credentialError }}</p>
+        <template v-else-if="credentialData">
+          <p class="credential-summary">
+            <span :class="['status-badge', credentialData.完整 ? 'status-confirmed' : 'status-pending']">
+              {{ credentialData.exists === false ? '尚未建立凭据' : credentialData.完整 ? '两部分签字齐全' : '签字缺项' }}
+            </span>
+            <span v-if="credentialData.有效 === false" class="status-badge status-withdrawn">当前无效</span>
+          </p>
+          <dl v-if="credentialData.缺项 && credentialData.缺项.length" class="credential-missing">
+            <dt>缺项</dt>
+            <dd v-for="item in credentialData.缺项" :key="item">{{ item }}</dd>
+          </dl>
+          <table class="data-table credential-table">
+            <thead><tr><th>部分</th><th>签字归属</th><th>签字人</th><th>分数</th><th>签字时间</th><th>状态</th></tr></thead>
+            <tbody>
+              <tr v-for="part in credentialParts" :key="part.label">
+                <td>{{ part.label }}</td>
+                <td>{{ part.value?.签字归属 ?? '—' }}</td>
+                <td>{{ part.value?.签字人 ?? '—' }}</td>
+                <td>{{ part.value?.分数 ?? '—' }}</td>
+                <td>{{ part.value?.发生时间 ?? '—' }}</td>
+                <td>{{ part.value?.授权状态 ?? '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <h4>服务端受理的实际签字</h4>
+          <table class="data-table credential-table">
+            <thead><tr><th>签单</th><th>部分</th><th>签字人</th><th>分数</th><th>状态</th><th>决定</th></tr></thead>
+            <tbody>
+              <tr v-for="sheet in credentialSheets" :key="String(sheet.签单ID)">
+                <td>{{ sheet.签单ID }}</td><td>{{ sheet.部分 }}</td><td>{{ sheet.签字人 }}</td>
+                <td>{{ sheet.分数 }}</td><td>{{ sheet.status ?? '—' }}</td><td>{{ sheet.决定 ?? '—' }}</td>
+              </tr>
+              <tr v-if="!credentialSheets.length"><td colspan="6" class="empty-state">还没有受理的签字</td></tr>
+            </tbody>
+          </table>
+          <p v-if="credentialData.可保留原案" class="credential-note">凭据缺项，原申报已保留，可在补签后继续办理。</p>
+        </template>
+        <p v-else>正在读取凭据…</p>
+        <div class="page-actions">
+          <button class="btn" type="button" data-testid="credential-close" @click="showCredential = false">关闭</button>
+        </div>
+      </div>
+    </div>
+    <div v-if="actionForm" class="modal-backdrop" data-testid="action-form-modal">
+      <form class="modal" @submit.prevent="submitActionForm">
+        <h3>{{ actionForm.form.label }}（记录 {{ actionForm.row.id }}）</h3>
+        <p class="page-desc">{{ actionForm.row['考核项目'] ?? actionForm.row['申报级别'] ?? '' }} · {{ actionForm.row['参评学员'] ?? '' }}</p>
+        <label v-for="field in actionForm.form.fields" :key="field.key" class="create-field">
+          <span>{{ field.label }}</span>
+          <input
+            v-model="actionForm.values[field.key]"
+            :type="field.type === 'number' ? 'number' : 'text'"
+            :step="field.type === 'number' ? 'any' : undefined"
+            :placeholder="field.placeholder"
+            :data-testid="`form-${field.key}`"
+          />
+        </label>
+        <p v-if="actionError" class="error-text" role="alert">{{ actionError }}</p>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="actionForm = null">取消</button>
+          <button class="btn primary" type="submit" data-testid="submit-action-form" :disabled="submittingAction">{{ submittingAction ? '提交中…' : '提交' }}</button>
+        </div>
+      </form>
+    </div>
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
+      <span v-else-if="noticeMessage" class="notice-text">{{ noticeMessage }}</span>
     </footer>
   </section>
 </template>
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { createEntry, downloadEntries, listEntries, moduleMeta, runAction as applyAction } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import { createEntry, downloadEntries, fetchCredential, listEntries, moduleMeta, runAction as applyAction } from '@/api/backend-service'
+import type { ActionForm, CredentialView, EntryRow } from '@/data/types'
 const CROSS_REF_MAP: Record<string, { field: string; idField: string; targetModule: string }[]> = {
   workshop:[],lineage:[{field:'师承关系',idField:'workshop_id',targetModule:'workshop'}],technique:[],
   apprentice:[{field:'指导师傅',idField:'lineage_id',targetModule:'lineage'},{field:'所学技艺',idField:'technique_id',targetModule:'technique'}],
@@ -99,6 +170,7 @@ const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
+const noticeMessage = ref('')
 const filters = ref<Record<string, string>>({})
 const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
@@ -138,7 +210,60 @@ function resetFilters() { filters.value = {}; void reload() }
 async function exportRows() { errorMessage.value = ''; try { await downloadEntries(meta.key, filters.value) } catch (error) { errorMessage.value = error instanceof Error ? error.message : '导出失败' } }
 function openCreate() { createValues.value = Object.fromEntries(meta.fields.map((field) => [field, ''])); errorMessage.value = ''; showCreate.value = true }
 async function submitCreate() { creating.value = true; errorMessage.value = ''; try { const result = await createEntry(meta.key, createValues.value); if (!result.ok) throw new Error(result.message); showCreate.value = false; await reload() } catch (error) { errorMessage.value = error instanceof Error ? error.message : '登记失败' } finally { creating.value = false } }
-async function runAction(action: string, row: EntryRow) { errorMessage.value = ''; try { const result = await applyAction(meta.key, Number(row.id), action); if (!result.ok) throw new Error(result.message); await reload() } catch (error) { errorMessage.value = error instanceof Error ? error.message : '操作失败' } }
+async function runAction(action: string, row: EntryRow) {
+  errorMessage.value = ''; noticeMessage.value = ''
+  try {
+    const result = await applyAction(meta.key, Number(row.id), action)
+    if (!result.ok) throw new Error(result.message)
+    noticeMessage.value = result.message
+    await reload()
+  } catch (error) { errorMessage.value = error instanceof Error ? error.message : '操作失败' }
+}
+
+// ---- 联合考评：动作表单与凭据查看 ----
+const actionForm = ref<{ form: ActionForm; row: EntryRow; values: Record<string, string> } | null>(null)
+const actionError = ref('')
+const submittingAction = ref(false)
+const showCredential = ref(false)
+const credentialRow = ref<EntryRow | null>(null)
+const credentialData = ref<CredentialView | null>(null)
+const credentialError = ref('')
+const credentialParts = computed(() => [
+  { label: '实操分', value: credentialData.value?.实操分 ?? null },
+  { label: '平时分', value: credentialData.value?.平时分 ?? null },
+])
+const credentialSheets = computed(() => credentialData.value?.受理签字 ?? [])
+const credentialTitle = computed(() => `联合考评凭据（记录 ${credentialRow.value?.id ?? ''}）`)
+function openActionForm(form: ActionForm, row: EntryRow) {
+  actionError.value = ''
+  actionForm.value = { form, row, values: Object.fromEntries(form.fields.map((field) => [field.key, ''])) }
+}
+async function submitActionForm() {
+  if (!actionForm.value) return
+  submittingAction.value = true; actionError.value = ''
+  try {
+    const values: Record<string, string> = {}
+    for (const [key, value] of Object.entries(actionForm.value.values)) {
+      if (String(value).trim() !== '') values[key] = String(value).trim()
+    }
+    const result = await applyAction(meta.key, Number(actionForm.value.row.id), actionForm.value.form.action, values)
+    if (!result.ok) throw new Error(result.message)
+    noticeMessage.value = result.message
+    actionForm.value = null
+    await reload()
+  } catch (error) {
+    actionError.value = error instanceof Error ? error.message : '操作失败'
+  } finally { submittingAction.value = false }
+}
+async function viewCredential(row: EntryRow) {
+  credentialRow.value = row
+  credentialData.value = null
+  credentialError.value = ''
+  showCredential.value = true
+  const result = await fetchCredential(meta.key, Number(row.id))
+  credentialData.value = result.data
+  if (!result.ok) credentialError.value = result.message
+}
 let requestNumber = 0
 async function reload() {
   const current = ++requestNumber; errorMessage.value = ''
@@ -163,4 +288,13 @@ onMounted(reload)
 .status-draft{background:#e3f2fd;color:#1565c0}
 .status-fail{background:#ffebee;color:#b71c1c}
 .no-link-status{color:var(--color-text-disabled,#ccc)}
+.notice-text{color:#2e7d32}
+.credential-modal{width:min(760px,100%)}
+.credential-summary{display:flex;gap:8px;align-items:center;margin:8px 0}
+.credential-missing{margin:8px 0 12px;padding:10px 12px;background:#fff8e1;border:1px solid #f0d58c;border-radius:8px;font-size:13px}
+.credential-missing dt{font-weight:600;margin-bottom:4px}
+.credential-missing dd{margin:2px 0 0 0}
+.credential-table{margin:8px 0 14px}
+.credential-note{font-size:13px;color:#8a5a00;background:#fff8e1;padding:8px 10px;border-radius:6px}
+h4{margin:16px 0 4px;font-size:14px}
 </style>
